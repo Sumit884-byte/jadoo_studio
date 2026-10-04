@@ -1,4 +1,12 @@
-node_modules
-dist
+node_modules/
+dist/
+target/
+vision/.venv/
+vision/models/*.onnx
+*.log
 .DS_Store
-*.local
+desktop/src-tauri/target/
+benchmarks/captures/selfies/*
+benchmarks/captures/takes/*
+benchmarks/captures/catalog.json
+!benchmarks/captures/**/.gitkeep

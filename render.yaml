@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: jadoo-vision
+    runtime: docker
+    dockerfilePath: ./vision/Dockerfile
+    healthCheckPath: /health
+    plan: standard
+    envVars:
+      - key: PYTHONUNBUFFERED
+        value: "1"

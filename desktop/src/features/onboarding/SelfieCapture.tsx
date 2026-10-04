@@ -1,0 +1,149 @@
+import { useEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
+import { captureMirroredStill } from "../../camera/captureStill";
+import { buildHandProfile, selfiePoseStatus, type HandProfile } from "../../tracking/handProfile";
+import type { HandLandmark, HandTrackingResult } from "../../tracking/types";
+
+const COUNTDOWN_SEC = 5;
+
+export interface SelfieDraft {
+  profile: HandProfile;
+  photo: string;
+  hands: HandLandmark[][];
+}
+
+interface CaptureOptions {
+  enabled: boolean;
+  videoRef: RefObject<HTMLVideoElement | null>;
+  previewRef: RefObject<HTMLDivElement | null>;
+  ready: boolean;
+  tracking: HandTrackingResult | null;
+  draft: SelfieDraft | null;
+  onDraft: (draft: SelfieDraft) => void;
+}
+
+export function useSelfieCapture({
+  enabled,
+  videoRef,
+  previewRef,
+  ready,
+  tracking,
+  draft,
+  onDraft,
+}: CaptureOptions) {
+  const [secondsLeft, setSecondsLeft] = useState(COUNTDOWN_SEC);
+  const [flash, setFlash] = useState(false);
+  const capturingRef = useRef(false);
+  const trackingRef = useRef(tracking);
+  const onDraftRef = useRef(onDraft);
+  trackingRef.current = tracking;
+  onDraftRef.current = onDraft;
+
+  const pose = selfiePoseStatus(tracking?.hands ?? []);
+  const poseOk = enabled && pose.ok && ready && !draft;
+
+  useEffect(() => {
+    if (!enabled || draft || capturingRef.current) return;
+    if (!poseOk) {
+      setSecondsLeft(COUNTDOWN_SEC);
+      return;
+    }
+    const id = window.setInterval(() => {
+      setSecondsLeft((prev) => {
+        if (prev > 1) return prev - 1;
+        window.clearInterval(id);
+        if (capturingRef.current) return 0;
+        capturingRef.current = true;
+        const video = videoRef.current;
+        const box = previewRef.current;
+        const next = buildHandProfile(trackingRef.current?.hands ?? []);
+        if (!video || !box || !next) {
+          capturingRef.current = false;
+          return COUNTDOWN_SEC;
+        }
+        const still = captureMirroredStill(video, box.clientWidth, box.clientHeight);
+        if (!still) {
+          capturingRef.current = false;
+          return COUNTDOWN_SEC;
+        }
+        setFlash(true);
+        window.setTimeout(() => setFlash(false), 140);
+        onDraftRef.current({
+          profile: next,
+          photo: still,
+          hands: trackingRef.current?.hands ?? [],
+        });
+        capturingRef.current = false;
+        return 0;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [draft, enabled, poseOk, previewRef, videoRef]);
+
+  return {
+    secondsLeft,
+    flash,
+    poseOk,
+    reason: pose.ok ? "Hold still" : pose.reason,
+  };
+}
+
+export function SelfieOverlay({
+  flash,
+  secondsLeft,
+  poseOk,
+  reason,
+  ready,
+}: {
+  flash: boolean;
+  secondsLeft: number;
+  poseOk: boolean;
+  reason: string;
+  ready: boolean;
+}) {
+  return (
+    <>
+      {flash ? <div className="selfie-flash" /> : null}
+      {poseOk ? <div className="selfie-countdown">{secondsLeft}</div> : null}
+      <div className={`selfie-status ${poseOk ? "is-ready" : ""}`}>
+        {!ready ? "Starting camera…" : poseOk ? `Hold still — ${secondsLeft}` : reason}
+      </div>
+    </>
+  );
+}
+
+export function SelfieActions({
+  draft,
+  onUse,
+  onSkip,
+  onRetake,
+}: {
+  draft: SelfieDraft | null;
+  onUse: (profile: HandProfile) => void;
+  onSkip: () => void;
+  onRetake: () => void;
+}) {
+  if (draft) {
+    return (
+      <>
+        <p className="muted small">
+          Measured palm width {draft.profile.palmWidthNorm.toFixed(3)} of frame · phone will sit at{" "}
+          {Math.round(draft.profile.phoneWidthPerPalmWidth * 100)}% of your live palm.
+        </p>
+        <div className="row gap">
+          <button type="button" onClick={() => onUse(draft.profile)}>
+            Use this selfie
+          </button>
+          <button type="button" className="secondary" onClick={onRetake}>
+            Retake
+          </button>
+        </div>
+      </>
+    );
+  }
+  return (
+    <button type="button" className="secondary" onClick={onSkip}>
+      Skip — use typical hand size
+    </button>
+  );
+}

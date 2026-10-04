@@ -1,0 +1,168 @@
+# Jadoo Studio — agent memory
+
+Read this before changing tracking, compositing, onboarding, camera, or phone scale.
+Update this file in the same change when a decision, constraint, or shipped behavior shifts.
+Do not treat `docs/ARCHITECTURE.md` as a description of the *current* renderer — it is the long-term target. This file is what is true now.
+
+Product bar: `docs/PRODUCT.md`. App code: `desktop/`. Tests: `cd desktop && npm test`. Dev: `cd desktop && npm run dev` (Vite, usually http://localhost:1420/).
+
+---
+
+## Hard constraints (do not break)
+
+- Camera frames, hand landmarks, and selfie photos stay **on-device** by default. Never upload video or biometrics unless the user sets a remote vision URL.
+- Keep the current architecture unless the user explicitly asks to change it.
+- **Ask before** adding another heavy dependency (extra WASM, cloud APIs, a second segmenter). Three.js and the MediaPipe selfie-multiclass segmenter are already approved.
+- Phone renderer is Three.js (`Phone3DOverlay`). The CSS `PhoneOverlay` is retired — do not swap it back in.
+- Front fingers: prefer the local **RMBG-1.4** matte service (`vision/`, localhost:8787). MediaPipe selfie-multiclass is fallback. Color crop is last resort. A Render URL is optional and sends frames off-device — warn in the UI.
+- Generic phone chrome by default. Branded skins are user-supplied later.
+- Settings are UI + `localStorage` (`jadoo.studio.settings.v1`). Do not persist the selfie JPEG or take video there (quota). Numeric `HandProfile` only. `overlayMode` (`virtual` | `onDevice`) is a studio setting. Media for quality checks goes to `benchmarks/captures/` on disk.
+- Run tests and Vite from `desktop/`. There is no root `package.json`.
+
+---
+
+## Stack (current)
+
+- Tauri 2 + React 19 + Vite desktop app in `desktop/`
+- MediaPipe Tasks Vision `HandLandmarker` (`numHands: 2`, GPU then CPU) — image **and** world landmarks
+- Local RMBG-1.4 ONNX matte service (`vision/`, FastAPI, Render Dockerfile) for grip crop
+- MediaPipe `ImageSegmenter` selfie_multiclass as in-browser fallback
+- Three.js generic 6.1″ phone mesh + canvas compositor for video / fingers / clean-plate
+- One Euro filter on the phone anchor
+- Vitest unit tests next to the modules they cover
+
+Pipeline today:
+
+```
+camera video
+  → MediaPipe (up to 2 hands, image + world landmarks)
+  → pick grip hand + scale (virtual: HandProfile palm×0.84; onDevice: grip span)
+  → palm basis (thenar web / real-phone face) → PhoneAnchor {x,y,rotationRad,scale,pitchRad,rollRad}
+  → One Euro smooth
+  → draw: (optional plate) video → behind-finger canvas → Three.js phone → front-finger (RMBG or MediaPipe skin ∩ thumb/pinky)
+```
+
+---
+
+## Key files
+
+| Area | Path |
+|------|------|
+| Onboarding | `desktop/src/features/onboarding/OnboardingFlow.tsx` |
+| 5s two-hand selfie | `desktop/src/features/onboarding/SelfieCapture.tsx` |
+| Studio | `desktop/src/features/studio/StudioShell.tsx` |
+| Tracker types | `desktop/src/tracking/types.ts` |
+| MediaPipe adapter | `desktop/src/tracking/mediapipeHandTracker.ts` |
+| Hook | `desktop/src/tracking/useHandTracking.ts` |
+| Palm → phone pose | `desktop/src/tracking/phoneAnchor.ts` |
+| World-landmark palm frame | `desktop/src/tracking/palmBasis.ts` |
+| Palm plane / grip | `desktop/src/tracking/palmPlane.ts`, `gripSolve.ts` |
+| Selfie metrics + scale prior | `desktop/src/tracking/handProfile.ts` |
+| Distal finger crop | `desktop/src/tracking/frontFingers.ts`, `fingerCrop.ts`, `skinMask.ts`, `hybridSkinSegmenter.ts` |
+| RMBG matte service | `vision/app.py` (local :8787, `render.yaml`) |
+| Phone chrome | `desktop/src/components/Phone3DOverlay.tsx` (CSS `PhoneOverlay.tsx` retired) |
+| Live finger composite | `desktop/src/components/RealVideoFingerOverlay.tsx` |
+| Clean-plate BG | `desktop/src/components/BackgroundComposite.tsx`, `desktop/src/camera/backgroundSubtract.ts` |
+| Settings | `desktop/src/core/settings.ts` |
+| Camera | `desktop/src/camera/useCameraStream.ts` |
+| Raw take recorder | `desktop/src/recording/TakeRecorder.ts` |
+| Offline retrack | `desktop/src/recording/retrackTake.ts` |
+| Motion replay | `desktop/src/recording/motionPlayback.ts` |
+| Quality archive | `desktop/src/recording/qualityArchive.ts`, `desktop/vite-plugin-quality-captures.ts` |
+
+Deleted on purpose: `FingerOcclusion.tsx` (fake tan strokes). Do not bring it back.
+
+---
+
+## Shipped behavior (keep these working)
+
+### Onboarding
+Order: welcome (preset) → camera → **hand selfie** → calibrate grip → studio.
+
+Selfie: both hands raised, fingers fully spread, 5s countdown. Pose break resets to 5. Flash + review (Use / Retake). Skip uses typical adult palm (`phoneWidthPerPalmWidth = 0.84`). Camera `<video>` stays mounted across camera/selfie/calibrate so `play()` is not aborted.
+
+### Phone scale
+6.1″ width ≈ 71.6mm. **Virtual** scale = `palmWidth * (profile.phoneWidthPerPalmWidth ?? 0.84)` where palm width is index MCP → pinky MCP. **On-device** scale = thumb IP → finger PIP span so the overlay matches a real phone you are holding. Grip solve may only nudge scale ±15%; it does **not** resize from thumb–pinky tip span (that shrinks on a pinch and looks like a toy). Thickness is 7.8 mm (`PHONE_THICKNESS_RATIO`).
+
+### Overlay modes
+Studio sidebar **Phone overlay**: `virtual` (full 3D 6.1″ chassis in an empty C-grip) or `onDevice` (iPhone-like lock screen only, sized to the real phone in your hand). On-device hides chassis / rim / buttons / shadow and sits the glass on the physical face. Onboarding stays virtual. Generic iOS-like chrome — not a branded iPhone GLB. `setOverlayMode` updates without recreating MediaPipe. Post playback remaps stored landmarks with the current mode.
+
+### Fingers
+Front overlay is **thumb + pinky only**. Preferred crop is **RMBG-1.4** from the local FastAPI service (`cd vision && .venv/bin/uvicorn app:app --port 8787`). Official ONNX is **1024×1024** CPU (not 512). Studio **Vision crop** URL is empty = Vite proxy `/__jadoo/vision` → `127.0.0.1:8787`. A Render host is supported (`render.yaml`, standard plan — starter OOMs the 176MB model) but sends JPEGs off-device. MediaPipe selfie-multiclass is the in-browser fallback; color crop is last. Envelopes stay search-only. Model weights: `vision/models/rmbg14.onnx` (gitignored, downloaded on first run).
+
+### Studio UI
+Stitch tokens (2026-10-04, project `912765310714600498`): charcoal `#0c0e13`, cards `#1e1f25`, line `#424752`, accent `#6ea0ff`, status `#4edea3`. Full-bleed editor: slim header + left card rail + 16:9 stage. Do not add the fake Stitch NLE chrome (timeline, GPU %, Metal, Rec.709).
+
+### Background
+Studio sidebar: capture empty-room plate, freeze room, custom image, clear. Subtract plate so the subject stays live. Optional, not required for tracking.
+
+### Tracking
+`HandTrackingResult.hands` is all detected hands; `landmarks` is the hand used for the phone (prefer a valid grip / larger closer palm). `worldLandmarks` / `worldHands` / `handedness` come from MediaPipe and are stored on the motion sidecar. Phone pose requires a **C-grip** (`isPhoneHoldPose`): not a flat wave, not a pinch. The body sits in the **thenar web** (thumb CMC 1 + index MCP 5), shifted toward the wrist so fingers wrap the far bezel instead of lying under the glass. Contacts only nudge bezels (thumb IP, finger PIPs, pinky); they must not drag the phone onto the fingertips. Right hand → thumb on the volume (−X) bezel; left hand flips to the power (+X) bezel. `setHandProfile` and `setOverlayMode` update without recreating the MediaPipe WASM instance. 200ms hold on brief drops.
+
+Studio: **Retake hand selfie** clears `onboardingComplete`, `handCalibrationDone`, and `handProfile`.
+
+### Record then post (phone is not baked in)
+Live preview may show the phone as a grip guide. **Record** writes the raw camera `MediaStream` via `MediaRecorder` (WebM/VP9 when possible) plus a live motion sidecar (including world landmarks). After Stop, an offline pass replays the take through MediaPipe (`retrackTake`) and replaces the sidecar when it gets samples. Review shows the clean take. **Add phone** composites the Three.js phone + unchanged front-finger overlay on the take using `trackingAt(motion, currentTime)`. Download raw is the camera file only. Do not persist the blob in `localStorage`.
+
+Do **not** change how front fingers are cropped or composited (`RealVideoFingerOverlay`, `fingerCrop`, `frontFingers`).
+
+### Quality archive
+Hands-up selfies and raw takes are written to `benchmarks/captures/` (gitignored binaries) so we can verify output later. Dev: Vite middleware `PUT/GET /__jadoo/captures`. Packaged: Tauri `save_quality_file` / `read_quality_*`. Catalog: `catalog.json`. Selfie = JPEG + landmarks/profile JSON. Take = WebM + motion JSON. Studio **Quality library** lists them and can reopen a take. Never upload these files.
+
+---
+
+## Photorealism spec (user) — phase status
+
+Ship phase by phase. Do not jump ahead.
+
+1. **Done.** Palm-plane pose, C-grip contacts, 6.1″ scale, One Euro, per-finger depth.
+2. **Started.** Occlusion / matting via local RMBG-1.4 (Render-deployable) with MediaPipe selfie-multiclass fallback. Do not send frames to a public host unless the user sets that URL.
+3. **Started.** Three.js generic 6.1″ phone parented to a world-landmark palm frame. No branded GLB.
+4. **Not started.** Room lighting / IBL.
+5. **Not started.** Camera match / grain.
+
+---
+
+## Known pitfalls
+
+- Vite sometimes misses agent file writes (no HMR). Kill `:1420` and `npm run dev` in `desktop/`.
+- MediaPipe logs `OpenGL error checking disabled` and `NORM_RECT without IMAGE_DIMENSIONS` — noisy, not a regression by themselves.
+- Remounting `<video>` while `play()` is in flight throws AbortError. `useCameraStream` retries AbortError; still prefer one mounted video in onboarding.
+- `npm test` from repo root fails. Always `cd desktop`.
+- Old onboarding hooks-order warning: keep `useCameraStream` / `useHandTracking` / `useSelfieCapture` called unconditionally at the top of `OnboardingFlow`.
+
+---
+
+## Do not do (unless user asks)
+
+- Point vision at a public host unless the user sets that URL
+- Add SAM / another giant cloud segmenter
+- Swap the Three.js phone back to the CSS overlay
+- Upload camera / selfie / landmarks
+- Persist the selfie image in `localStorage`
+- Fake finger sausages or tan stroke occlusion
+- Clamp phone scale so tight it ignores camera distance
+- Recreate the MediaPipe tracker just because `handProfile` or `overlayMode` changed
+- Push, force-push, or commit unless the user asks
+
+---
+
+## Decision log
+
+- 2026-10-03 — Stay on CSS phone + landmark fingers. Phase 2+ needs an explicit user choice (landmark vs segmenter).
+- 2026-10-03 — Two-hand 5s selfie is the hand-size prior. Phone width = 84% of live palm width (6.1″ vs ~80–85mm palm).
+- 2026-10-03 — Clean-plate background subtract is the cheap way to kill room motion; not a person segmenter.
+- 2026-10-03 — Front fingers = top 3 joints, hard crop, no leftover background.
+- 2026-10-03 — Record clean camera first; add the phone in post. Front-finger compositing stays as-is. Offline retrack of the take is the quality path.
+- 2026-10-03 — Persist hands-up stills and raw takes under `benchmarks/captures/` for on-device quality checks. Not localStorage.
+- 2026-10-03 — Saved takes are 720p30 and sharp. The fake look was a CSS phone on a wave/pinch, plus scale pumping from thumb–pinky span. Phone only on C-grip; scale locked to palm MCPs; post motion is interpolated. Finger crop unchanged.
+- 2026-10-03 — Phase 3 started: Three.js generic 6.1″ phone on a world-landmark palm frame (thenar-web origin, multi-contact C-grip). CSS overlay retired. World landmarks are part of the tracker and motion sidecar. No segmenter.
+- 2026-10-04 — Hold looks fake when the solver parks the phone on the fingertips. Keep the body in the thenar pocket (seed-weighted); contacts only align bezels. Finger crop unchanged.
+- 2026-10-04 — Studio option to hold a real phone and paint an iPhone-like screen on its glass (`overlayMode: onDevice`). Scale from grip span; hide the 3D chassis. Virtual 6.1″ mesh remains the default. No segmenter. Finger crop unchanged.
+- 2026-10-04 — Front-finger overlay looked like a sliver because C-grip cups MCP span. Size the mask from max(live palm, phone-derived palm) and use anatomical half-widths. Same crop method.
+- 2026-10-04 — Front overlay must not rewrite the fingertip silhouette. Envelope + color crop only; the pixels on top are the real finger.
+- 2026-10-04 — Front overlay is thumb + pinky only. Studio chrome restyled from Stitch (full-bleed cards, status pill) without importing the fake NLE.
+- 2026-10-04 — User asked for an AI vision crop. Phase 2: MediaPipe selfie-multiclass on-device, body-skin ∩ thumb/pinky envelope ∩ phone clip. Color crop is fallback. No upload.
+- 2026-10-04 — User asked for a good local model that can deploy on Render. RMBG-1.4 ONNX in `vision/` (FastAPI + Docker + render.yaml). Official weights are 1×3×1024×1024; Render needs the standard plan. Desktop talks to localhost by default; MediaPipe remains the fallback. Remote URL warns that frames leave the machine.
+
+When you change a decision, add a dated line here and edit the sections above so they stay true.

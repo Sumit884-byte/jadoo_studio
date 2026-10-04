@@ -1,0 +1,12 @@
+---
+description: Read and update llm.txt so project decisions are not forgotten
+alwaysApply: true
+---
+
+# Living project memory
+
+Before changing tracking, compositing, onboarding, camera, phone scale, or architecture, read `/llm.txt`.
+
+When you ship a behavior change, add or change a dependency, or reverse a decision, update `llm.txt` in the same turn — especially **Hard constraints**, **Shipped behavior**, **Photorealism spec**, and **Decision log**.
+
+`llm.txt` is the current-truth memory. `docs/ARCHITECTURE.md` is the long-term target, not a description of today's CSS phone + landmark compositor.
