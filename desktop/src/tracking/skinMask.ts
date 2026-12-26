@@ -16,7 +16,7 @@ export function skinIndexFromLabels(labels: string[]): number {
   return skin >= 0 ? skin : 2;
 }
 
-/** PNG mattes from the local RMBG service are grayscale RGB, alpha=255. */
+/** PNG mattes from the local vision service are grayscale RGB, alpha=255. */
 export function imageDataToSkinMask(image: ImageData): SkinMask {
   const data = new Float32Array(image.width * image.height);
   for (let i = 0, p = 0; i < image.data.length; i += 4, p += 1) {

@@ -10,6 +10,7 @@ import base64
 import json
 import math
 import os
+import textwrap
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
@@ -31,7 +32,7 @@ SCHEMA = {
     "type": "object",
     "properties": {
         **{key: {"type": "number", "minimum": low, "maximum": high} for key, (low, high, _) in RANGES.items()},
-        "reason": {"type": "string", "description": "One short plain sentence on what changed and why."},
+        "reason": {"type": "string", "description": "One plain sentence, under 25 words, on what changed and why."},
     },
     "required": [*RANGES, "reason"],
     "additionalProperties": False,
@@ -41,7 +42,9 @@ PROMPT = (
     "You match a phone that was composited into a video frame to the room around it. The picture is the "
     "current result. Compare the phone's light, reflections, corners and edges with the hand and the "
     "background, then return better settings that also follow the person's request. Change only what the "
-    "picture or the request calls for. Judge the phone and the light, never the person.\nSettings:\n"
+    "picture or the request calls for. Judge the phone and the light, never the person. "
+    "If the request needs something these settings cannot do, such as a colour change, say so in the reason."
+    "\nSettings:\n"
     + "\n".join(f"- {key} ({low} to {high}): {about}" for key, (low, high, about) in RANGES.items())
     + "\nAnswer with JSON only, using these keys plus reason."
 )
@@ -83,7 +86,7 @@ def read_answer(reply: object) -> dict[str, object]:
         values = json.loads(text[text.index("{") : text.rindex("}") + 1])
     except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
         raise LookError("The model's answer was not usable. Try again.") from exc
-    return {"look": clean_look(values), "reason": str(values.get("reason", ""))[:300]}
+    return {"look": clean_look(values), "reason": textwrap.shorten(str(values.get("reason", "")), 300, placeholder="…")}
 
 
 def build_request(jpeg: bytes, wish: str, look: dict[str, float]) -> dict[str, object]:
@@ -92,7 +95,7 @@ def build_request(jpeg: bytes, wish: str, look: dict[str, float]) -> dict[str, o
     return {
         "model": os.environ.get("NEBIUS_MODEL", "").strip() or DEFAULT_MODEL,
         "temperature": 0.2,
-        "max_tokens": 2000,
+        "max_tokens": 4000,
         "messages": [
             {"role": "system", "content": PROMPT},
             {

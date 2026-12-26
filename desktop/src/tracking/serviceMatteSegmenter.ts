@@ -92,6 +92,11 @@ export class ServiceMatteSegmenter {
       body: blob,
     });
     if (!res.ok) throw new Error(`vision ${res.status}`);
+    if (res.status === 204) {
+      // Nobody found: let the MediaPipe fallback look instead of keeping an old matte.
+      this.last = null;
+      return;
+    }
     const png = await createImageBitmap(await res.blob());
     this.read.width = png.width;
     this.read.height = png.height;

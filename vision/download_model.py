@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Fetch RMBG-1.4 ONNX into vision/models/ (local + Render image build).
+"""Fetch the models that find and cut out phones, hands and people (197MB) into vision/models/.
 
 Pass --depth to also fetch the experimental depth model (99MB). Render does not.
-Pass --device to also fetch the phone finder (197MB). Render does not.
 """
 
 from __future__ import annotations
@@ -12,11 +11,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-MODEL_URL = (
-    "https://huggingface.co/briaai/RMBG-1.4/resolve/main/onnx/model.onnx?download=true"
-)
 ROOT = Path(__file__).resolve().parent
-DEST = ROOT / "models" / "rmbg14.onnx"
 DEPTH_URL = (
     "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/"
     "4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model.onnx"
@@ -70,11 +65,9 @@ def fetch_device() -> None:
 
 
 def main() -> None:
-    fetch(MODEL_URL, DEST)
+    fetch_device()
     if "--depth" in sys.argv[1:]:
         fetch(DEPTH_URL, DEPTH_DEST)
-    if "--device" in sys.argv[1:]:
-        fetch_device()
 
 
 if __name__ == "__main__":

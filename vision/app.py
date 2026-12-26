@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from depth import DEPTH_MODEL_PATH, depth_to_png16, infer_depth, load_depth_session
 from device import device_ready, find_device, load_device_model
 from look import LookError, clean_look, look_ready, own_page, suggest_look
-from matte import MODEL_PATH, infer_matte, load_session
+from matte import infer_matte
 
 app = FastAPI(title="Conjure vision", version="1.0.0")
 app.add_middleware(
@@ -30,11 +30,6 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["X-Depth-Width", "X-Depth-Height"],
 )
-
-
-@lru_cache(maxsize=1)
-def session():
-    return load_session()
 
 
 @lru_cache(maxsize=1)
@@ -50,10 +45,10 @@ def device_model():
 @app.get("/health")
 def health() -> dict[str, object]:
     return {
-        "ok": MODEL_PATH.exists(),
-        "model": "rmbg-1.4",
+        "ok": device_ready(),
+        "model": "dfine-s+sam2.1-tiny",
         "device": "cpu",
-        "ready": MODEL_PATH.exists(),
+        "ready": device_ready(),
         "depth": DEPTH_MODEL_PATH.exists(),
         "device_finder": device_ready(),
         "look_assistant": look_ready(),
@@ -78,11 +73,14 @@ def decode_frame(body: bytes) -> Image.Image:
 
 @app.post("/v1/matte")
 async def matte(request: Request) -> Response:
+    """Greyscale cutout of the hand and person, or 204 when nobody is found."""
     image = await read_frame(request)
     try:
-        mask = infer_matte(session(), image)
+        mask = infer_matte(device_model(), image)
     except FileNotFoundError as exc:
         raise HTTPException(503, str(exc)) from exc
+    if mask is None:
+        return Response(status_code=204)
     out = io.BytesIO()
     mask.save(out, format="PNG", optimize=True)
     return Response(out.getvalue(), media_type="image/png")

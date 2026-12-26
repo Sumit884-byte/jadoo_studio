@@ -17,7 +17,7 @@ export interface AppSettings {
   handCalibrationDone: boolean;
   handProfile: HandProfile | null;
   overlayMode: PhoneOverlayMode;
-  /** Empty = local RMBG service via Vite proxy. Set a Render URL only if you accept sending frames. */
+  /** Empty = local vision service via Vite proxy. Set a Render URL only if you accept sending frames. */
   visionEndpoint: string;
 }
 

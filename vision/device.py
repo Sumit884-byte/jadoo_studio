@@ -12,8 +12,6 @@ import numpy as np
 import onnxruntime as ort
 from PIL import Image
 
-from matte import MEAN, STD
-
 DEVICE_MODEL_DIR = Path(__file__).resolve().parent / "models" / "finder"
 DEVICE_FILES = (
     "detector.onnx",
@@ -22,6 +20,9 @@ DEVICE_FILES = (
     "prompt_encoder_mask_decoder.onnx",
     "prompt_encoder_mask_decoder.onnx_data",
 )
+# How the outline and depth models expect colours to be scaled.
+MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 DETECT_SIZE = 640
 OUTLINE_SIZE = 1024
 # COCO classes. A hand holding a phone is found as part of a person.
@@ -56,7 +57,7 @@ def device_ready() -> bool:
 
 def load_device_model(folder: Path = DEVICE_MODEL_DIR) -> DeviceModel:
     if not all((folder / name).exists() for name in DEVICE_FILES):
-        raise FileNotFoundError(f"Missing files in {folder}. Run python download_model.py --device")
+        raise FileNotFoundError(f"Missing files in {folder}. Run python download_model.py")
 
     def open_model(name: str) -> ort.InferenceSession:
         return ort.InferenceSession(str(folder / name), providers=["CPUExecutionProvider"])
@@ -217,7 +218,7 @@ def _believable(quad: np.ndarray, phone: np.ndarray, hand: np.ndarray | None) ->
     return bool(covered[box > 0].mean() >= MIN_FILLED)
 
 
-def _detect(model: DeviceModel, image: Image.Image) -> tuple[np.ndarray, np.ndarray]:
+def detect(model: DeviceModel, image: Image.Image) -> tuple[np.ndarray, np.ndarray]:
     """Class scores and corner boxes (fractions of the frame) for every candidate."""
     rgb = image.resize((DETECT_SIZE, DETECT_SIZE), Image.BILINEAR)
     batch = np.asarray(rgb, dtype=np.float32).transpose(2, 0, 1)[None] / 255.0
@@ -226,7 +227,16 @@ def _detect(model: DeviceModel, image: Image.Image) -> tuple[np.ndarray, np.ndar
     return 1 / (1 + np.exp(-logits[0])), np.concatenate([center - size / 2, center + size / 2], axis=1)
 
 
-def _outline(model: DeviceModel, seen: dict[str, np.ndarray], box: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+def look_at(model: DeviceModel, image: Image.Image) -> dict[str, np.ndarray]:
+    """What the outline model sees. Slow, so do it once per frame and reuse it for every box."""
+    rgb = image.resize((OUTLINE_SIZE, OUTLINE_SIZE), Image.BILINEAR)
+    batch = (np.asarray(rgb, dtype=np.float32) / 255.0 - MEAN) / STD
+    names = [f"image_embeddings.{i}" for i in range(3)]
+    return dict(zip(names, model.encoder.run(names, {"pixel_values": batch.transpose(2, 0, 1)[None]})))
+
+
+def outline(model: DeviceModel, seen: dict[str, np.ndarray], box: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+    """How strongly each pixel belongs to the thing in the box. Above zero is inside."""
     import cv2
 
     scores, masks = model.decoder.run(
@@ -239,7 +249,7 @@ def _outline(model: DeviceModel, seen: dict[str, np.ndarray], box: np.ndarray, s
         },
     )
     best = masks[0, 0, int(scores[0, 0].argmax())]
-    return cv2.resize(best, size, interpolation=cv2.INTER_LINEAR) > 0
+    return cv2.resize(best, size, interpolation=cv2.INTER_LINEAR)
 
 
 def _fill_holes(mask: np.ndarray) -> np.ndarray:
@@ -255,18 +265,15 @@ def _fill_holes(mask: np.ndarray) -> np.ndarray:
 def find_masks(model: DeviceModel, image: Image.Image) -> tuple[np.ndarray, np.ndarray, float] | None:
     """Phone mask, hand mask and phone score. The most certain phone wins, bigger breaks ties."""
     image = image.convert("RGB")
-    scores, boxes = _detect(model, image)
+    scores, boxes = detect(model, image)
     area = np.prod(np.clip(boxes[:, 2:] - boxes[:, :2], 0, None), axis=1)
     phones = np.flatnonzero(scores[:, PHONE] >= MIN_SCORE)
     if len(phones) == 0:
         return None
     pick = phones[int(np.argmax(scores[phones, PHONE] * np.sqrt(area[phones])))]
 
-    rgb = image.resize((OUTLINE_SIZE, OUTLINE_SIZE), Image.BILINEAR)
-    batch = (np.asarray(rgb, dtype=np.float32) / 255.0 - MEAN) / STD
-    names = [f"image_embeddings.{i}" for i in range(3)]
-    seen = dict(zip(names, model.encoder.run(names, {"pixel_values": batch.transpose(2, 0, 1)[None]})))
-    phone = _outline(model, seen, boxes[pick], image.size)
+    seen = look_at(model, image)
+    phone = outline(model, seen, boxes[pick], image.size) > 0
 
     hand = np.zeros_like(phone)
     people = np.flatnonzero(scores[:, PERSON] >= MIN_PERSON)
@@ -275,7 +282,7 @@ def find_masks(model: DeviceModel, image: Image.Image) -> tuple[np.ndarray, np.n
     high = np.minimum(boxes[people, 2:], boxes[pick, 2:])
     people = people[(high > low).all(axis=1)]
     for i in people[np.argsort(-scores[people, PERSON])][:3]:
-        hand |= _outline(model, seen, boxes[i], image.size)
+        hand |= outline(model, seen, boxes[i], image.size) > 0
     hand &= ~phone
     phone = _fill_holes(phone) & ~hand
     return phone, hand, float(scores[pick, PHONE])

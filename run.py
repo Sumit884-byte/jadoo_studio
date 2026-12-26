@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Set up and open Conjure on Windows, Linux or macOS: python run.py
 
-The first run downloads packages and about 470MB of models. After that it works offline.
+The first run downloads packages and about 300MB of models. After that it works offline.
 Needs Python 3.10 to 3.13, and Node.js the first time to build the studio.
 """
 
@@ -102,7 +102,7 @@ def main() -> None:
         raise SystemExit(f"Something is already using port {PORT}. Close the other Conjure window first.")
     prepare_python()
     step("Checking the models")
-    run([str(PYTHON), "download_model.py", "--depth", "--device"], VISION)
+    run([str(PYTHON), "download_model.py", "--depth"], VISION)
     prepare_studio()
     threading.Thread(target=open_when_ready, daemon=True).start()
     # Stopping this script must also stop the service it started.

@@ -641,7 +641,7 @@ export function StudioShell({ settings, onSettingsChange, onResetOnboarding }: P
 
               <RailSection title="Vision crop" icon={Scissors}>
                 <Label htmlFor="vision-endpoint" className="text-xs text-muted-foreground">
-                  RMBG service
+                  Vision service
                 </Label>
                 <Input
                   id="vision-endpoint"
@@ -661,7 +661,7 @@ export function StudioShell({ settings, onSettingsChange, onResetOnboarding }: P
                   </p>
                 ) : (
                   <Hint>
-                    Uses the local RMBG-1.4 service (Render-ready). MediaPipe is the fallback.
+                    Cuts out your fingers on this computer. MediaPipe is the fallback.
                   </Hint>
                 )}
               </RailSection>

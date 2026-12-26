@@ -11,7 +11,7 @@ import numpy as np
 import onnxruntime as ort
 from PIL import Image
 
-from matte import MEAN, STD
+from device import MEAN, STD
 
 PATCH = 14
 DEFAULT_SHORT_SIDE = 252

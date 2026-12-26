@@ -3,7 +3,7 @@ import { ServiceMatteSegmenter } from "./serviceMatteSegmenter";
 import type { FrameBox } from "./handBox";
 import type { SkinMask } from "./skinMask";
 
-/** Prefer the local/Render RMBG service; keep MediaPipe as a no-network fallback. */
+/** Prefer the local/Render vision service; keep MediaPipe as a no-network fallback. */
 export class HybridSkinSegmenter {
   private readonly service: ServiceMatteSegmenter;
   private readonly mediapipe = new MediaPipeSkinSegmenter();
