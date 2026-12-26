@@ -58,7 +58,7 @@ export function PhoneOverlay({ tracking, showWatermark }: Props) {
               <div className="phone-lock-time">{time}</div>
               <div className="phone-lock-date">{date}</div>
             </div>
-            {showWatermark ? <span className="phone-screen-mark">Jadoo Studio</span> : null}
+            {showWatermark ? <span className="phone-screen-mark">Conjure</span> : null}
             <div className="phone-dock">
               <span className="phone-tool" />
               <span className="phone-tool" />

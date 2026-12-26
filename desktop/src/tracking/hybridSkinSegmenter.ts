@@ -1,5 +1,6 @@
 import { MediaPipeSkinSegmenter } from "./mediapipeSkinSegmenter";
 import { ServiceMatteSegmenter } from "./serviceMatteSegmenter";
+import type { FrameBox } from "./handBox";
 import type { SkinMask } from "./skinMask";
 
 /** Prefer the local/Render RMBG service; keep MediaPipe as a no-network fallback. */
@@ -15,8 +16,9 @@ export class HybridSkinSegmenter {
     await Promise.all([this.service.init(), this.mediapipe.init()]);
   }
 
-  request(video: HTMLVideoElement, now: number): SkinMask | null {
-    return this.service.request(video, now) ?? this.mediapipe.request(video, now);
+  /** `box` is where the hand is; the service looks only there. */
+  request(video: HTMLVideoElement, now: number, box?: FrameBox): SkinMask | null {
+    return this.service.request(video, now, box) ?? this.mediapipe.request(video, now);
   }
 
   async dispose(): Promise<void> {

@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
   <key>NSCameraUsageDescription</key>
-  <string>Jadoo Studio uses the camera to track your hand and composite a virtual phone. Video stays on your device.</string>
+  <string>Conjure uses the camera to track your hand and composite a virtual phone. Video stays on your device.</string>
 </dict>
 </plist>

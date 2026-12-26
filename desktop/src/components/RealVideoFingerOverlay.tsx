@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
-import { drawMirroredCoverImage, drawVideoCover, landmarkToPreviewPixels } from "../camera/videoCover";
-import { cropMaskToFinger } from "../tracking/fingerCrop";
+import { drawMirroredCoverImage, drawVideoCover, getVideoCoverTransform, landmarkToPreviewPixels } from "../camera/videoCover";
+import { ColorModel, contactShadow, fingerMatte, sampleMask, type FingerShape } from "../tracking/edgeMatte";
 import { FRONT_FINGERS, fingerSizeRef, palmWidthPx, shouldDrawFrontFinger } from "../tracking/frontFingers";
+import { handBox } from "../tracking/handBox";
 import { HybridSkinSegmenter } from "../tracking/hybridSkinSegmenter";
 import { paintConfidenceAlpha } from "../tracking/skinMask";
 import type { SkinMask } from "../tracking/skinMask";
@@ -127,43 +128,11 @@ function toPx(
   return { x: p.x * dpr, y: p.y * dpr };
 }
 
-function cropFingerOnMask(
-  maskCtx: CanvasRenderingContext2D,
-  videoCtx: CanvasRenderingContext2D,
-  points: { x: number; y: number }[],
-  radii: number[],
-  canvasW: number,
-  canvasH: number,
-): void {
-  const pad = Math.ceil(Math.max(...radii, 8) + 8);
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = 0;
-  let maxY = 0;
-  for (const p of points) {
-    minX = Math.min(minX, p.x);
-    minY = Math.min(minY, p.y);
-    maxX = Math.max(maxX, p.x);
-    maxY = Math.max(maxY, p.y);
-  }
-  minX = Math.max(0, Math.floor(minX - pad));
-  minY = Math.max(0, Math.floor(minY - pad));
-  maxX = Math.min(canvasW, Math.ceil(maxX + pad));
-  maxY = Math.min(canvasH, Math.ceil(maxY + pad));
-  const bw = maxX - minX;
-  const bh = maxY - minY;
-  if (bw < 2 || bh < 2) return;
-
-  const mask = maskCtx.getImageData(minX, minY, bw, bh);
-  const frame = videoCtx.getImageData(minX, minY, bw, bh);
-  cropMaskToFinger(
-    mask,
-    frame,
-    points.map((p) => ({ x: p.x - minX, y: p.y - minY })),
-    radii,
-  );
-  maskCtx.putImageData(mask, minX, minY);
-}
+/** Edge work runs on a small copy of the box around the phone, so it fits in a display frame. */
+const MATTE_EDGE = 340;
+/** The box reaches past the phone, because the phone's soft shadow must not fall on a finger in front of it. */
+const BOX_WIDTH = 1.5;
+const BOX_HEIGHT = 1.08;
 
 export function RealVideoFingerOverlay({
   tracking,
@@ -187,14 +156,14 @@ export function RealVideoFingerOverlay({
     const phoneMask = document.createElement("canvas");
     const backMask = document.createElement("canvas");
     const videoFrame = document.createElement("canvas");
-    const oneFinger = document.createElement("canvas");
+    const small = document.createElement("canvas");
     const skinVideo = document.createElement("canvas");
     const skinPreview = document.createElement("canvas");
     const fingerCtx = fingerMask.getContext("2d");
     const phoneCtx = phoneMask.getContext("2d");
     const backMaskCtx = backMask.getContext("2d");
-    const videoCtx = videoFrame.getContext("2d", { willReadFrequently: true });
-    const oneCtx = oneFinger.getContext("2d", { willReadFrequently: true });
+    const videoCtx = videoFrame.getContext("2d");
+    const smallCtx = small.getContext("2d", { willReadFrequently: true });
     const skinVideoCtx = skinVideo.getContext("2d");
     const skinPreviewCtx = skinPreview.getContext("2d");
     const frontCtx = front.getContext("2d");
@@ -204,7 +173,7 @@ export function RealVideoFingerOverlay({
       !phoneCtx ||
       !backMaskCtx ||
       !videoCtx ||
-      !oneCtx ||
+      !smallCtx ||
       !skinVideoCtx ||
       !skinPreviewCtx ||
       !frontCtx ||
@@ -215,6 +184,7 @@ export function RealVideoFingerOverlay({
 
     const segmenter = new HybridSkinSegmenter(visionEndpoint);
     void segmenter.init();
+    const colors = new ColorModel();
     let paintedSkin: SkinMask | null = null;
 
     const resize = () => {
@@ -223,7 +193,7 @@ export function RealVideoFingerOverlay({
       const cssH = container.clientHeight;
       const w = Math.max(1, Math.round(cssW * dpr));
       const h = Math.max(1, Math.round(cssH * dpr));
-      for (const canvas of [front, back, fingerMask, phoneMask, backMask, videoFrame, oneFinger, skinPreview]) {
+      for (const canvas of [front, back, fingerMask, phoneMask, backMask, videoFrame, skinPreview]) {
         canvas.width = w;
         canvas.height = h;
       }
@@ -259,7 +229,11 @@ export function RealVideoFingerOverlay({
       const pinkyPx = toPx(landmarks[17], video, cssW, cssH, dpr);
       const palmPx = fingerSizeRef(palmWidthPx(indexPx, pinkyPx), anchor.scale * cssW * dpr);
 
-      const skin = segmenter.request(video, performance.now());
+      const skin = segmenter.request(
+        video,
+        performance.now(),
+        handBox(landmarks, anchor, video.videoWidth / video.videoHeight),
+      );
       const skinReady = Boolean(skin && video.videoWidth > 1);
       if (skinReady && skin && (skin !== paintedSkin || skinVideo.width !== video.videoWidth)) {
         if (skinVideo.width !== video.videoWidth || skinVideo.height !== video.videoHeight) {
@@ -282,45 +256,85 @@ export function RealVideoFingerOverlay({
         paintedSkin = skin;
       }
 
-      fingerCtx.clearRect(0, 0, w, h);
-      videoCtx.clearRect(0, 0, w, h);
-      drawMirroredVideo(videoCtx, video, cssW, cssH, dpr);
-      let anyFront = false;
-      for (const spec of FRONT_FINGERS) {
-        if (!shouldDrawFrontFinger(landmarks, spec, phoneRect, depthRef)) continue;
-        const points = spec.joints.map((idx) => toPx(landmarks[idx], video, cssW, cssH, dpr));
-        const radii = spec.radii.map((r) => Math.max(1.6 * dpr, r * palmPx));
-        const search = radii.map((r) => r * (skinReady ? 1.7 : 1.45));
-        oneCtx.clearRect(0, 0, w, h);
-        oneCtx.fillStyle = "#fff";
-        fillTaperedFinger(oneCtx, points, search);
-        if (!skinReady) cropFingerOnMask(oneCtx, videoCtx, points, search, w, h);
-        fingerCtx.drawImage(oneFinger, 0, 0);
-        anyFront = true;
-      }
+      const fingers: FingerShape[] = FRONT_FINGERS.filter((spec) =>
+        shouldDrawFrontFinger(landmarks, spec, phoneRect, depthRef, video.videoWidth / video.videoHeight),
+      ).map((spec) => ({
+        points: spec.joints.map((idx) => toPx(landmarks[idx], video, cssW, cssH, dpr)),
+        radii: spec.radii.map((r) => Math.max(1.6 * dpr, r * palmPx)),
+        weight: 1,
+      }));
+      frontCtx.clearRect(0, 0, w, h);
+      if (fingers.length > 0) {
+        const hw = phoneRect.halfW * w * BOX_WIDTH;
+        const hh = phoneRect.halfH * w * BOX_HEIGHT;
+        const c = Math.abs(Math.cos(phoneRect.rotationRad));
+        const s = Math.abs(Math.sin(phoneRect.rotationRad));
+        const ex = hw * c + hh * s;
+        const ey = hw * s + hh * c;
+        const x0 = Math.max(0, Math.floor(phoneRect.cx * w - ex));
+        const y0 = Math.max(0, Math.floor(phoneRect.cy * h - ey));
+        const bw = Math.min(w, Math.ceil(phoneRect.cx * w + ex)) - x0;
+        const bh = Math.min(h, Math.ceil(phoneRect.cy * h + ey)) - y0;
+        const k = Math.min(1, MATTE_EDGE / Math.max(bw, bh, 1));
+        const sw = Math.round(bw * k);
+        const sh = Math.round(bh * k);
+        if (sw > 4 && sh > 4) {
+          videoCtx.clearRect(0, 0, w, h);
+          drawMirroredVideo(videoCtx, video, cssW, cssH, dpr);
+          if (small.width !== sw || small.height !== sh) {
+            small.width = sw;
+            small.height = sh;
+          }
+          smallCtx.drawImage(videoFrame, x0, y0, bw, bh, 0, 0, sw, sh);
+          const image = smallCtx.getImageData(0, 0, sw, sh);
+          const cover = getVideoCoverTransform(video.videoWidth, video.videoHeight, cssW, cssH);
+          const matte = fingerMatte({
+            colors,
+            image,
+            fingers: fingers.map((f) => ({
+              ...f,
+              points: f.points.map((p) => ({ x: (p.x - x0) * k, y: (p.y - y0) * k })),
+              radii: f.radii.map((r) => r * k),
+            })),
+            personAt: skin
+              ? (x, y) =>
+                  sampleMask(
+                    skin,
+                    (cover.srcX + (cssW - (x / k + x0) / dpr) / cover.scale) / video.videoWidth,
+                    (cover.srcY + (y / k + y0) / dpr / cover.scale) / video.videoHeight,
+                  )
+              : null,
+          });
+          const shade = contactShadow(matte, sw, sh, phoneRect.halfW * w * k * 0.09);
 
-      if (anyFront) {
-        if (skinReady) {
+          phoneCtx.clearRect(0, 0, w, h);
+          phoneCtx.fillStyle = "#fff";
+          fillPhoneClip(phoneCtx, phoneRect, cssW, cssH, dpr);
+
+          // Finger shadow on the glass, then the finger itself.
+          const paint = (alpha: Float32Array, strength: number) => {
+            for (let i = 0; i < alpha.length; i += 1) {
+              image.data[i * 4] = 0;
+              image.data[i * 4 + 1] = 0;
+              image.data[i * 4 + 2] = 0;
+              image.data[i * 4 + 3] = alpha[i] * strength * 255;
+            }
+            smallCtx.putImageData(image, 0, 0);
+          };
+          frontCtx.imageSmoothingQuality = "high";
+          paint(shade, 0.32);
+          frontCtx.drawImage(small, x0, y0, bw, bh);
+          frontCtx.globalCompositeOperation = "destination-in";
+          frontCtx.drawImage(phoneMask, 0, 0);
+          frontCtx.globalCompositeOperation = "source-over";
+          paint(matte, 1);
+          fingerCtx.clearRect(0, 0, w, h);
+          fingerCtx.drawImage(videoFrame, 0, 0);
           fingerCtx.globalCompositeOperation = "destination-in";
-          fingerCtx.drawImage(skinPreview, 0, 0);
+          fingerCtx.drawImage(small, x0, y0, bw, bh);
           fingerCtx.globalCompositeOperation = "source-over";
+          frontCtx.drawImage(fingerMask, 0, 0);
         }
-        phoneCtx.clearRect(0, 0, w, h);
-        phoneCtx.fillStyle = "#fff";
-        fillPhoneClip(phoneCtx, phoneRect, cssW, cssH, dpr);
-        fingerCtx.globalCompositeOperation = "destination-in";
-        fingerCtx.drawImage(phoneMask, 0, 0);
-        fingerCtx.globalCompositeOperation = "source-over";
-
-        frontCtx.clearRect(0, 0, w, h);
-        frontCtx.imageSmoothingEnabled = false;
-        frontCtx.drawImage(videoFrame, 0, 0);
-        frontCtx.globalCompositeOperation = "destination-in";
-        frontCtx.drawImage(fingerMask, 0, 0);
-        frontCtx.globalCompositeOperation = "source-over";
-        frontCtx.imageSmoothingEnabled = true;
-      } else {
-        frontCtx.clearRect(0, 0, w, h);
       }
 
       backMaskCtx.clearRect(0, 0, w, h);

@@ -3,7 +3,7 @@ import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 
-const PREFIX = "/__jadoo/captures";
+const PREFIX = "/__conjure/captures";
 const MAX_BYTES = 120 * 1024 * 1024;
 
 function capturesRoot(repoRoot: string): string {
@@ -57,7 +57,7 @@ function contentType(filePath: string): string {
 export function qualityCapturesPlugin(repoRoot: string): Plugin {
   const root = capturesRoot(repoRoot);
   return {
-    name: "jadoo-quality-captures",
+    name: "conjure-quality-captures",
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const url = req.url ?? "";
@@ -68,7 +68,7 @@ export function qualityCapturesPlugin(repoRoot: string): Plugin {
         try {
           fs.mkdirSync(path.join(root, "selfies"), { recursive: true });
           fs.mkdirSync(path.join(root, "takes"), { recursive: true });
-          const parsed = new URL(url, "http://jadoo.local");
+          const parsed = new URL(url, "http://conjure.local");
           const rel = parsed.searchParams.get("path") ?? "";
 
           if (req.method === "GET" && parsed.pathname === `${PREFIX}/catalog`) {

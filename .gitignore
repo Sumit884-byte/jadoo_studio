@@ -3,6 +3,7 @@ dist/
 target/
 vision/.venv/
 vision/models/*.onnx
+vision/models/finder/
 *.log
 .DS_Store
 desktop/src-tauri/target/

@@ -3,6 +3,7 @@ services:
     name: jadoo-vision
     runtime: docker
     dockerfilePath: ./vision/Dockerfile
+    dockerContext: ./vision
     healthCheckPath: /health
     plan: standard
     envVars:

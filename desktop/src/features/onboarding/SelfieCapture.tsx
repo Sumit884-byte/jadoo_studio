@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
+import { Button } from "@/components/ui/button";
+import { BorderBeam } from "@/components/magicui/border-beam";
+import { cn } from "@/lib/utils";
 import { captureMirroredStill } from "../../camera/captureStill";
 import { buildHandProfile, selfiePoseStatus, type HandProfile } from "../../tracking/handProfile";
 import type { HandLandmark, HandTrackingResult } from "../../tracking/types";
@@ -104,8 +107,13 @@ export function SelfieOverlay({
   return (
     <>
       {flash ? <div className="selfie-flash" /> : null}
-      {poseOk ? <div className="selfie-countdown">{secondsLeft}</div> : null}
-      <div className={`selfie-status ${poseOk ? "is-ready" : ""}`}>
+      {poseOk ? (
+        <>
+          <div className="selfie-countdown">{secondsLeft}</div>
+          <BorderBeam size={160} duration={COUNTDOWN_SEC} borderWidth={2} colorFrom="#6ea0ff" colorTo="#4edea3" />
+        </>
+      ) : null}
+      <div className={cn("preview-note", poseOk && "border-ok/60 text-ok")} aria-live="polite">
         {!ready ? "Starting camera…" : poseOk ? `Hold still — ${secondsLeft}` : reason}
       </div>
     </>
@@ -126,24 +134,24 @@ export function SelfieActions({
   if (draft) {
     return (
       <>
-        <p className="muted small">
+        <p className="text-xs text-muted-foreground">
           Measured palm width {draft.profile.palmWidthNorm.toFixed(3)} of frame · phone will sit at{" "}
           {Math.round(draft.profile.phoneWidthPerPalmWidth * 100)}% of your live palm.
         </p>
-        <div className="row gap">
-          <button type="button" onClick={() => onUse(draft.profile)}>
+        <div className="flex flex-wrap gap-2">
+          <Button size="lg" onClick={() => onUse(draft.profile)}>
             Use this selfie
-          </button>
-          <button type="button" className="secondary" onClick={onRetake}>
+          </Button>
+          <Button size="lg" variant="secondary" onClick={onRetake}>
             Retake
-          </button>
+          </Button>
         </div>
       </>
     );
   }
   return (
-    <button type="button" className="secondary" onClick={onSkip}>
+    <Button size="lg" variant="secondary" className="self-start" onClick={onSkip}>
       Skip — use typical hand size
-    </button>
+    </Button>
   );
 }

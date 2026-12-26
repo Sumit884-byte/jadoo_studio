@@ -9,4 +9,4 @@ benchmarks/captures/
   takes/    *-raw.webm + *-motion.json
 ```
 
-Binaries stay local (gitignored). The app writes here from Vite (`/__jadoo/captures`) or Tauri (`save_quality_file`).
+Binaries stay local (gitignored). The app writes here from Vite (`/__conjure/captures`) or Tauri (`save_quality_file`).

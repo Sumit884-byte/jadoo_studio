@@ -12,7 +12,7 @@ import {
 } from "./qualityTypes";
 import type { RecordedTake } from "./takeTypes";
 
-const DEV_PREFIX = "/__jadoo/captures";
+const DEV_PREFIX = "/__conjure/captures";
 
 async function putDevFile(relativePath: string, body: Blob | string): Promise<boolean> {
   const path = sanitizeCapturePath(relativePath);
@@ -94,6 +94,16 @@ async function writeCatalog(catalog: QualityCatalog): Promise<void> {
   await writeFile("catalog.json", json);
 }
 
+// A take is saved twice (live sidecar, then offline retrack). Run saves in order so the
+// older one cannot land last and overwrite the newer motion file or catalog row.
+let saveQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueSave<T>(job: () => Promise<T>): Promise<T> {
+  const run = saveQueue.then(job, job);
+  saveQueue = run.catch(() => undefined);
+  return run;
+}
+
 async function upsertItem(item: QualityItem): Promise<QualityItem> {
   const catalog = await loadQualityCatalog();
   await writeCatalog(upsertCatalogItem(catalog, item));
@@ -109,7 +119,16 @@ function dataUrlToBlob(dataUrl: string): Blob {
   return new Blob([bytes], { type: mime });
 }
 
-export async function saveHandsUpCapture(input: {
+export function saveHandsUpCapture(input: {
+  id?: string;
+  photoDataUrl: string;
+  profile: HandProfile;
+  hands: HandLandmark[][];
+}): Promise<QualityItem> {
+  return enqueueSave(() => writeHandsUpCapture(input));
+}
+
+async function writeHandsUpCapture(input: {
   id?: string;
   photoDataUrl: string;
   profile: HandProfile;
@@ -138,7 +157,11 @@ export async function saveHandsUpCapture(input: {
   });
 }
 
-export async function saveTakeCapture(take: RecordedTake): Promise<QualityItem> {
+export function saveTakeCapture(take: RecordedTake): Promise<QualityItem> {
+  return enqueueSave(() => writeTakeCapture(take));
+}
+
+async function writeTakeCapture(take: RecordedTake): Promise<QualityItem> {
   const stamp = captureStamp(new Date(take.startedAt), take.id);
   const ext = takeExtension(take.mimeType);
   const video = `takes/${stamp}-raw.${ext}`;

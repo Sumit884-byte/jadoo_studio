@@ -77,6 +77,17 @@ describe("phone anchor", () => {
     expect(anchor!.rollRad).toBeCloseTo(0, 5);
   });
 
+  it("judges the grip the same way on a 16:9 frame", () => {
+    const aspect = 16 / 9;
+    const wide = (lm: HandLandmark[]) => lm.map((p) => ({ ...p, y: p.y * aspect }));
+    const square = landmarksToPhoneAnchor(cGrip())!;
+    const framed = landmarksToPhoneAnchor(wide(cGrip()), null, { aspect })!;
+    expect(framed).not.toBeNull();
+    expect(framed.scale).toBeCloseTo(square.scale, 5);
+    expect(framed.y / aspect).toBeCloseTo(square.y, 5);
+    expect(landmarksToPhoneAnchor(wide(openPalm()), null, { aspect })).toBeNull();
+  });
+
   it("scales the phone with apparent hand size", () => {
     const near = landmarksToPhoneAnchor(scalePalm(cGrip(), 1.8));
     const far = landmarksToPhoneAnchor(scalePalm(cGrip(), 0.55));

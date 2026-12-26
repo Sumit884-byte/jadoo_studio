@@ -10,6 +10,8 @@ export async function retrackTake(
   video: HTMLVideoElement,
   options: HandTrackerOptions,
   onProgress?: (ratio: number) => void,
+  /** MediaRecorder WebM often reports an Infinity duration; use the recorder's clock instead. */
+  fallbackDurationMs = 0,
 ): Promise<MotionSample[]> {
   const tracker = await createHandTracker(options);
   const samples: MotionSample[] = [];
@@ -28,13 +30,19 @@ export async function retrackTake(
     await video.play();
 
     await new Promise<void>((resolve, reject) => {
-      const finish = () => {
-        video.removeEventListener("ended", onEnded);
+      const detach = () => {
+        video.removeEventListener("ended", finish);
+        video.removeEventListener("pause", finish);
         video.removeEventListener("error", onError);
+      };
+      const finish = () => {
+        detach();
         resolve();
       };
-      const onEnded = () => finish();
-      const onError = () => reject(new Error("Could not play the take for analysis"));
+      const onError = () => {
+        detach();
+        reject(new Error("Could not play the take for analysis"));
+      };
 
       const collect = async (now: number) => {
         if (video.ended || video.paused) return;
@@ -50,8 +58,8 @@ export async function retrackTake(
           phoneAnchor: result.phoneAnchor,
           confidence: result.confidence,
         });
-        const duration = video.duration;
-        if (Number.isFinite(duration) && duration > 0) {
+        const duration = Number.isFinite(video.duration) ? video.duration : fallbackDurationMs / 1000;
+        if (duration > 0) {
           onProgress?.(Math.min(1, video.currentTime / duration));
         }
         if ("requestVideoFrameCallback" in video) {
@@ -63,7 +71,9 @@ export async function retrackTake(
         }
       };
 
-      video.addEventListener("ended", onEnded);
+      video.addEventListener("ended", finish);
+      // A caller that pauses the take (cancel) must still release the tracker.
+      video.addEventListener("pause", finish);
       video.addEventListener("error", onError);
       if ("requestVideoFrameCallback" in video) {
         video.requestVideoFrameCallback((ts) => {

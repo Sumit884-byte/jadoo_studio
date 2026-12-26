@@ -1,6 +1,6 @@
 # Product requirements (source of truth)
 
-This document mirrors the agreed product bar for Jadoo Studio. Implementation lives in `desktop/`; gaps are tracked in README status.
+This document mirrors the agreed product bar for Conjure. Implementation lives in `desktop/`; gaps are tracked in README status.
 
 ## Users
 

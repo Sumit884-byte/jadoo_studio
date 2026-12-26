@@ -25,15 +25,18 @@ export function shouldDrawFrontFinger(
   spec: FrontFingerSpec,
   phoneRect: DisplayPhoneRect,
   depthRef: number,
+  /** Frame width / height: the phone's size is in frame widths, landmark y in frame heights. */
+  aspect = 1,
 ): boolean {
+  const rect = { ...phoneRect, cy: phoneRect.cy / aspect };
   let near = false;
   let onSide = false;
   let inFront = false;
   for (const idx of spec.joints) {
     const lm = landmarks[idx];
     const x = mirrorX(lm.x);
-    if (pointOnPhoneSide(x, lm.y, phoneRect)) onSide = true;
-    if (pointNearPhone(x, lm.y, phoneRect, 1.08)) near = true;
+    if (pointOnPhoneSide(x, lm.y / aspect, rect)) onSide = true;
+    if (pointNearPhone(x, lm.y / aspect, rect, 1.08)) near = true;
     if (lm.z < depthRef - 0.005) inFront = true;
   }
   return onSide || (near && inFront);

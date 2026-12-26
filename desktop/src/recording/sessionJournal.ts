@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { readRenamed } from "../core/renamedStorage";
 
 export type RecordingSessionStatus = "recording" | "paused" | "completed" | "recoverable";
 
@@ -12,7 +13,8 @@ export interface RecordingJournalEntry {
   framesWritten: number;
 }
 
-const LOCAL_KEY = "jadoo.studio.recovery.journal";
+const LOCAL_KEY = "conjure.recovery.journal";
+const OLD_LOCAL_KEY = "jadoo.studio.recovery.journal";
 
 export async function appendJournalEntry(entry: RecordingJournalEntry): Promise<void> {
   const list = loadLocalJournal();
@@ -29,7 +31,7 @@ export async function appendJournalEntry(entry: RecordingJournalEntry): Promise<
 
 export function loadLocalJournal(): RecordingJournalEntry[] {
   try {
-    const raw = localStorage.getItem(LOCAL_KEY);
+    const raw = readRenamed(LOCAL_KEY, OLD_LOCAL_KEY);
     return raw ? JSON.parse(raw) : [];
   } catch {
     return [];

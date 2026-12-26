@@ -3,6 +3,7 @@ export type UserErrorCode =
   | "camera_in_use"
   | "camera_permission_denied"
   | "camera_not_found"
+  | "camera_needs_https"
   | "recording_disk_full"
   | "export_failed"
   | "tracking_lost";
@@ -27,13 +28,18 @@ const ERROR_CATALOG: Record<UserErrorCode, Omit<UserFacingError, "code">> = {
   },
   camera_permission_denied: {
     title: "Camera permission needed",
-    message: "Jadoo Studio needs camera access to track your hand.",
+    message: "Conjure needs camera access to track your hand.",
     recovery: "Allow camera access in system settings, then restart the app.",
   },
   camera_not_found: {
     title: "No camera found",
     message: "We couldn't detect a webcam.",
     recovery: "Connect a camera or choose a different device in Settings.",
+  },
+  camera_needs_https: {
+    title: "This page can't use the camera",
+    message: "Browsers only allow the camera on https:// pages or on the computer itself.",
+    recovery: "Open Conjure at http://127.0.0.1:8787 on this computer, or serve it over https.",
   },
   recording_disk_full: {
     title: "Not enough disk space",

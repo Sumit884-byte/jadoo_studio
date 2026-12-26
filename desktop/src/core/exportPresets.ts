@@ -12,6 +12,8 @@ export interface ExportPreset {
   width?: number;
   height?: number;
   alpha: boolean;
+  /** False while the format is still planned. */
+  available: boolean;
 }
 
 export const EXPORT_PRESETS: Record<ExportPresetId, ExportPreset> = {
@@ -23,6 +25,7 @@ export const EXPORT_PRESETS: Record<ExportPresetId, ExportPreset> = {
     width: 1920,
     height: 1080,
     alpha: false,
+    available: true,
   },
   mp4_vertical_9_16: {
     id: "mp4_vertical_9_16",
@@ -32,6 +35,7 @@ export const EXPORT_PRESETS: Record<ExportPresetId, ExportPreset> = {
     width: 1080,
     height: 1920,
     alpha: false,
+    available: true,
   },
   webm_transparent: {
     id: "webm_transparent",
@@ -39,6 +43,7 @@ export const EXPORT_PRESETS: Record<ExportPresetId, ExportPreset> = {
     description: "VP9 with alpha for Resolve / Premiere",
     container: "webm",
     alpha: true,
+    available: false,
   },
   png_sequence_transparent: {
     id: "png_sequence_transparent",
@@ -46,9 +51,19 @@ export const EXPORT_PRESETS: Record<ExportPresetId, ExportPreset> = {
     description: "Transparent frames for pro timelines",
     container: "png_sequence",
     alpha: true,
+    available: false,
   },
 };
 
 export function listExportPresets(): ExportPreset[] {
   return Object.values(EXPORT_PRESETS);
+}
+
+/** For a format menu: planned formats stay visible but cannot be picked. */
+export function exportOptions(): { id: ExportPresetId; label: string; disabled: boolean }[] {
+  return listExportPresets().map((p) => ({
+    id: p.id,
+    label: p.available ? p.label : `${p.label} (not available yet)`,
+    disabled: !p.available,
+  }));
 }

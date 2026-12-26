@@ -1,14 +1,17 @@
 import { imageDataToSkinMask, type SkinMask } from "./skinMask";
+import type { FrameBox } from "./handBox";
 import { resolveVisionBase } from "./visionEndpoint";
 
 const MIN_INTERVAL_MS = 140;
-const MAX_EDGE = 384;
+const MAX_EDGE = 640;
+const RETRY_MS = 5000;
 
 export class ServiceMatteSegmenter {
   private last: SkinMask | null = null;
   private lastAt = 0;
   private busy = false;
   private failed = false;
+  private retryAt = 0;
   private readonly grab = document.createElement("canvas");
   private readonly read = document.createElement("canvas");
   private readonly base: string;
@@ -25,16 +28,27 @@ export class ServiceMatteSegmenter {
     } catch {
       this.failed = true;
     }
+    if (this.failed) this.markDown();
   }
 
-  request(video: HTMLVideoElement, now: number): SkinMask | null {
-    if (this.failed || video.readyState < 2) return this.last;
+  request(video: HTMLVideoElement, now: number, box?: FrameBox): SkinMask | null {
+    if (this.failed) {
+      // The service may be started after the studio; keep probing so the fallback is not permanent.
+      if (!this.busy && performance.now() >= this.retryAt) {
+        this.busy = true;
+        void this.init().finally(() => {
+          this.busy = false;
+        });
+      }
+      return null;
+    }
+    if (video.readyState < 2) return this.last;
     if (this.busy || now - this.lastAt < MIN_INTERVAL_MS) return this.last;
     this.busy = true;
     this.lastAt = now;
-    void this.send(video)
+    void this.send(video, box)
       .catch(() => {
-        this.failed = true;
+        this.markDown();
       })
       .finally(() => {
         this.busy = false;
@@ -50,15 +64,24 @@ export class ServiceMatteSegmenter {
     this.last = null;
   }
 
-  private async send(video: HTMLVideoElement): Promise<void> {
-    const scale = MAX_EDGE / Math.max(video.videoWidth, video.videoHeight, 1);
-    const w = Math.max(2, Math.round(video.videoWidth * Math.min(1, scale)));
-    const h = Math.max(2, Math.round(video.videoHeight * Math.min(1, scale)));
+  /** A stale matte would block the MediaPipe fallback, so drop it. */
+  private markDown(): void {
+    this.failed = true;
+    this.last = null;
+    this.retryAt = performance.now() + RETRY_MS;
+  }
+
+  private async send(video: HTMLVideoElement, box: FrameBox = { x: 0, y: 0, width: 1, height: 1 }): Promise<void> {
+    const sw = box.width * video.videoWidth;
+    const sh = box.height * video.videoHeight;
+    const scale = Math.min(1, MAX_EDGE / Math.max(sw, sh, 1));
+    const w = Math.max(2, Math.round(sw * scale));
+    const h = Math.max(2, Math.round(sh * scale));
     this.grab.width = w;
     this.grab.height = h;
     const ctx = this.grab.getContext("2d");
     if (!ctx) return;
-    ctx.drawImage(video, 0, 0, w, h);
+    ctx.drawImage(video, box.x * video.videoWidth, box.y * video.videoHeight, sw, sh, 0, 0, w, h);
     const blob = await new Promise<Blob | null>((resolve) => {
       this.grab.toBlob((next) => resolve(next), "image/jpeg", 0.72);
     });
@@ -75,7 +98,7 @@ export class ServiceMatteSegmenter {
     const readCtx = this.read.getContext("2d");
     if (!readCtx) return;
     readCtx.drawImage(png, 0, 0);
-    this.last = imageDataToSkinMask(readCtx.getImageData(0, 0, png.width, png.height));
+    this.last = { ...imageDataToSkinMask(readCtx.getImageData(0, 0, png.width, png.height)), box };
     png.close();
   }
 }

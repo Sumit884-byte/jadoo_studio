@@ -1,4 +1,5 @@
-const LOCAL_PROXY = "/__jadoo/vision";
+// The Vite proxy only exists in dev; the packaged app talks to the local service directly.
+const LOCAL_PROXY = import.meta.env.DEV ? "/__conjure/vision" : "http://127.0.0.1:8787";
 
 export function parseVisionEndpoint(value: unknown): string {
   if (typeof value !== "string") return "";

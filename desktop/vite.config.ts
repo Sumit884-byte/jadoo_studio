@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 // @ts-expect-error type error without @types/node package
 import path from "node:path";
 // @ts-expect-error type error without @types/node package
@@ -13,7 +14,9 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
 
 // https://vite.dev/config/
 export default defineConfig(() => ({
-  plugins: [react(), qualityCapturesPlugin(repoRoot)],
+  plugins: [react(), tailwindcss(), qualityCapturesPlugin(repoRoot)],
+
+  resolve: { alias: { "@": path.resolve(repoRoot, "desktop/src") } },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
@@ -36,10 +39,10 @@ export default defineConfig(() => ({
       ignored: ["**/src-tauri/**"],
     },
     proxy: {
-      "/__jadoo/vision": {
+      "/__conjure/vision": {
         target: "http://127.0.0.1:8787",
         changeOrigin: true,
-        rewrite: (path: string) => path.replace(/^\/__jadoo\/vision/, ""),
+        rewrite: (path: string) => path.replace(/^\/__conjure\/vision/, ""),
       },
     },
   },

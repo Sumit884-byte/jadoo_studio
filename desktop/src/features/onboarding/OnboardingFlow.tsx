@@ -1,4 +1,11 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type CSSProperties } from "react";
+import { Camera, Check } from "lucide-react";
+import { BlurFade } from "@/components/magicui/blur-fade";
+import { ShimmerButton } from "@/components/magicui/shimmer-button";
+import { OptionCards } from "@/components/OptionCards";
+import { PrivacyBadge } from "@/components/PrivacyBadge";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import type { AppSettings } from "../../core/settings";
 import { listPresets, type ProductPresetId } from "../../core/presets";
 import { ErrorBanner } from "../../components/ErrorBanner";
@@ -8,6 +15,7 @@ import { RealVideoFingerOverlay } from "../../components/RealVideoFingerOverlay"
 import { saveHandsUpCapture } from "../../recording/qualityArchive";
 import type { HandProfile } from "../../tracking/handProfile";
 import { useHandTracking } from "../../tracking/useHandTracking";
+import { isRemoteVisionUrl } from "../../tracking/visionEndpoint";
 import {
   SelfieActions,
   SelfieOverlay,
@@ -22,6 +30,34 @@ interface Props {
 
 type Step = "welcome" | "camera" | "selfie" | "calibrate" | "done";
 
+const STEPS: { id: Step; label: string }[] = [
+  { id: "welcome", label: "Preset" },
+  { id: "camera", label: "Camera" },
+  { id: "selfie", label: "Hand selfie" },
+  { id: "calibrate", label: "Grip" },
+];
+
+const STEP_COPY: Record<Exclude<Step, "done">, { title: string; body: string }> = {
+  welcome: {
+    title: "Choose a preset",
+    body: "Setup takes under 60 seconds. You can change the preset later in the studio.",
+  },
+  camera: {
+    title: "Camera access",
+    body: "Next: raise both hands with fingers spread for a 5-second selfie. We’ll size a real 6.1″ phone to your palms.",
+  },
+  selfie: {
+    title: "Hand selfie",
+    body: "Raise both hands, fingers spread, and hold still. Photo in 5 seconds.",
+  },
+  calibrate: {
+    title: "Hold the phone",
+    body: "Grip the edges: thumb on one side, pinky on the other, wrapping over the bezel like a real 6.1″ phone.",
+  },
+};
+
+const CTA_CLASS = "h-10 self-start pointer-coarse:h-11 max-sm:self-stretch px-6 py-0 text-sm font-semibold text-primary-foreground";
+
 export function OnboardingFlow({ settings, onComplete }: Props) {
   const [step, setStep] = useState<Step>("welcome");
   const [presetId, setPresetId] = useState<ProductPresetId>(settings.presetId);
@@ -29,7 +65,7 @@ export function OnboardingFlow({ settings, onComplete }: Props) {
   const [selfieDraft, setSelfieDraft] = useState<SelfieDraft | null>(null);
   const cameraActive = step === "camera" || step === "selfie" || step === "calibrate";
   const trackHand = step === "selfie" || step === "calibrate";
-  const { videoRef, videoRefCallback, error, ready, retry } = useCameraStream({
+  const { videoRef, videoRefCallback, error, ready, aspect, retry } = useCameraStream({
     enabled: cameraActive,
   });
 
@@ -58,11 +94,14 @@ export function OnboardingFlow({ settings, onComplete }: Props) {
         photoDataUrl: draft.photo,
         profile: draft.profile,
         hands: draft.hands,
+      }).catch(() => {
+        /* the archive is a local quality aid; onboarding continues without it */
       });
     },
   });
 
   const presets = listPresets();
+  const remoteVision = isRemoteVisionUrl(settings.visionEndpoint);
 
   const finish = (profile: HandProfile | null) => {
     onComplete({
@@ -74,84 +113,90 @@ export function OnboardingFlow({ settings, onComplete }: Props) {
     setStep("done");
   };
 
+  const copy = step === "done" ? null : STEP_COPY[step];
+  const stepIndex = STEPS.findIndex((item) => item.id === step);
+
   return (
-    <div className="onboarding">
-      <header>
-        <p className="eyebrow">First-run · under 60 seconds</p>
-        <div className="brand-row">
-          <h1>Welcome to Jadoo Studio</h1>
-          <span className="status-pill">
-            <span className="status-dot" aria-hidden />
-            Offline · on-device
-          </span>
+    <div className="mx-auto flex min-h-dvh max-w-4xl flex-col gap-5 px-6 py-8 max-sm:px-4 max-sm:py-5 short:gap-4 short:py-4">
+      <header className="space-y-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight">Welcome to Conjure</h1>
+          <PrivacyBadge remote={remoteVision} />
         </div>
-        <p className="muted">
-          Camera and hand data stay on your device. We never upload your video.
+        <p className="text-sm text-muted-foreground">
+          {remoteVision
+            ? "A remote Vision crop URL is set, so frames are sent to that host during the grip step."
+            : "Camera and hand data stay on your device. We never upload your video."}
         </p>
+        <ol className="flex gap-2" aria-label="Setup steps">
+          {STEPS.map((item, i) => {
+            const done = step === "done" || i < stepIndex;
+            return (
+              <li
+                key={item.id}
+                aria-current={i === stepIndex ? "step" : undefined}
+                className={cn(
+                  "flex flex-1 items-center gap-1.5 border-t-2 pt-2 text-xs transition-colors",
+                  done || i === stepIndex
+                    ? "border-primary text-foreground"
+                    : "border-border text-muted-foreground",
+                )}
+              >
+                {done ? <Check className="size-3.5 text-primary" aria-label="Done" /> : null}
+                {item.label}
+              </li>
+            );
+          })}
+        </ol>
       </header>
 
+      {copy ? (
+        // Only text is animated: a filter or transform on the live preview would cost frames.
+        <BlurFade key={step} className="space-y-1">
+          <h2 className="text-lg font-semibold">{copy.title}</h2>
+          <p className="text-sm text-muted-foreground">{copy.body}</p>
+        </BlurFade>
+      ) : null}
+
       {step === "welcome" && (
-        <section className="panel">
-          <h2>Choose a preset</h2>
-          <div className="preset-grid">
-            {presets.map((p) => (
-              <label key={p.id} className={`preset-card ${presetId === p.id ? "active" : ""}`}>
-                <input
-                  type="radio"
-                  name="preset"
-                  checked={presetId === p.id}
-                  onChange={() => setPresetId(p.id)}
-                />
-                <span className="preset-title">{p.label}</span>
-                <span className="muted">{p.description}</span>
-              </label>
-            ))}
-          </div>
-          <button type="button" onClick={() => setStep("camera")}>
+        <>
+          <OptionCards
+            name="preset"
+            legend="Preset"
+            value={presetId}
+            options={presets}
+            onChange={setPresetId}
+            className="grid-cols-3 max-[700px]:grid-cols-1"
+            shine
+          />
+          <ShimmerButton
+            type="button"
+            className={CTA_CLASS}
+            background="#6ea0ff"
+            borderRadius="6px"
+            onClick={() => setStep("camera")}
+          >
             Continue
-          </button>
-        </section>
+          </ShimmerButton>
+        </>
       )}
 
       {cameraActive && (
-        <section className="panel">
-          {step === "camera" && (
-            <>
-              <h2>Camera access</h2>
-              <p className="muted">
-                Next: raise both hands with fingers spread for a 5-second selfie. We’ll size a real
-                6.1″ phone to your palms.
-              </p>
-            </>
-          )}
-          {step === "selfie" && (
-            <>
-              <h2>Hand selfie</h2>
-              <p className="muted">
-                Raise both hands, fingers spread, and hold still. Photo in 5 seconds.
-              </p>
-            </>
-          )}
-          {step === "calibrate" && (
-            <>
-              <h2>Hold the phone</h2>
-              <p className="muted">
-                Grip the edges: thumb on one side, pinky on the other, wrapping over the bezel like a
-                real 6.1″ phone.
-              </p>
-            </>
-          )}
-
+        <section className="flex flex-col gap-4">
           {error ? <ErrorBanner error={error} onRetry={retry} /> : null}
 
-          <div className="preview-wrap selfie-preview" ref={previewRef}>
+          <div
+            className="preview-wrap selfie-preview onboarding-preview"
+            style={{ "--ar": aspect } as CSSProperties}
+            ref={previewRef}
+          >
             <video ref={videoRefCallback} playsInline muted autoPlay className="camera-preview" />
             {step === "selfie" && selfieDraft ? (
               <img src={selfieDraft.photo} alt="Hand selfie" className="selfie-photo" />
             ) : null}
             {step === "calibrate" && (
               <>
-                <Phone3DOverlay tracking={tracking} showWatermark={false} />
+                <Phone3DOverlay tracking={tracking} showWatermark={false} videoRef={videoRef} />
                 <RealVideoFingerOverlay
                   tracking={tracking}
                   videoRef={videoRef}
@@ -159,7 +204,7 @@ export function OnboardingFlow({ settings, onComplete }: Props) {
                   visionEndpoint={settings.visionEndpoint}
                 />
                 {ready && !tracking?.phoneAnchor && (
-                  <div className="tracking-hint">Show your full palm in the frame</div>
+                  <div className="preview-note">Show your full palm in the frame</div>
                 )}
               </>
             )}
@@ -175,9 +220,15 @@ export function OnboardingFlow({ settings, onComplete }: Props) {
           </div>
 
           {step === "camera" && (
-            <button type="button" disabled={!ready} onClick={() => setStep("selfie")}>
+            <Button
+              size="lg"
+              className="self-start"
+              disabled={!ready}
+              onClick={() => setStep("selfie")}
+            >
+              <Camera />
               Take hand selfie
-            </button>
+            </Button>
           )}
           {step === "selfie" && (
             <SelfieActions
@@ -194,21 +245,22 @@ export function OnboardingFlow({ settings, onComplete }: Props) {
             />
           )}
           {step === "calibrate" && (
-            <button
+            <ShimmerButton
               type="button"
+              className={CTA_CLASS}
+              background="#6ea0ff"
+              borderRadius="6px"
               disabled={!tracking?.phoneAnchor}
               onClick={() => finish(handProfile)}
             >
               Looks good — open studio
-            </button>
+            </ShimmerButton>
           )}
         </section>
       )}
 
       {step === "done" && (
-        <section className="panel">
-          <p>You’re ready. Loading studio…</p>
-        </section>
+        <p className="text-sm text-muted-foreground">You’re ready. Loading studio…</p>
       )}
     </div>
   );

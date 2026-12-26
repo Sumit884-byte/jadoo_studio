@@ -7,7 +7,7 @@ ENV PYTHONUNBUFFERED=1
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY download_model.py matte.py app.py ./
+COPY download_model.py matte.py depth.py device.py look.py app.py ./
 RUN python download_model.py
 
 EXPOSE 8787

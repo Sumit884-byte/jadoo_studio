@@ -7,7 +7,7 @@ import {
   type RefObject,
 } from "react";
 import type { UserFacingError } from "../core/errors";
-import { userErrorFromUnknown } from "../core/errors";
+import { userError, userErrorFromUnknown } from "../core/errors";
 
 export interface UseCameraStreamOptions {
   /** When false, camera is off (no getUserMedia). Default true. */
@@ -20,6 +20,8 @@ export interface UseCameraStreamResult {
   videoRefCallback: RefCallback<HTMLVideoElement>;
   error: UserFacingError | null;
   ready: boolean;
+  /** Width over height of the live picture. Changes when a phone is turned. */
+  aspect: number;
   retry: () => void;
   getStream: () => MediaStream | null;
 }
@@ -47,6 +49,7 @@ export function useCameraStream(options: UseCameraStreamOptions = {}): UseCamera
   const streamRef = useRef<MediaStream | null>(null);
   const [error, setError] = useState<UserFacingError | null>(null);
   const [ready, setReady] = useState(false);
+  const [aspect, setAspect] = useState(16 / 9);
   const [attempt, setAttempt] = useState(0);
 
   const stop = useCallback(() => {
@@ -92,6 +95,12 @@ export function useCameraStream(options: UseCameraStreamOptions = {}): UseCamera
     setError(null);
     setReady(false);
 
+    // Browsers leave mediaDevices out entirely on plain http pages.
+    if (!navigator.mediaDevices) {
+      setError(userError("camera_needs_https"));
+      return;
+    }
+
     (async () => {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
@@ -116,6 +125,21 @@ export function useCameraStream(options: UseCameraStreamOptions = {}): UseCamera
     };
   }, [attempt, stop, enabled, attachIfPossible]);
 
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!ready || !el) return;
+    const sync = () => {
+      if (el.videoWidth && el.videoHeight) setAspect(el.videoWidth / el.videoHeight);
+    };
+    sync();
+    el.addEventListener("loadedmetadata", sync);
+    el.addEventListener("resize", sync);
+    return () => {
+      el.removeEventListener("loadedmetadata", sync);
+      el.removeEventListener("resize", sync);
+    };
+  }, [ready]);
+
   const retry = useCallback(() => {
     stop();
     setAttempt((a) => a + 1);
@@ -123,5 +147,5 @@ export function useCameraStream(options: UseCameraStreamOptions = {}): UseCamera
 
   const getStream = useCallback(() => streamRef.current, []);
 
-  return { videoRef, videoRefCallback, error, ready, retry, getStream };
+  return { videoRef, videoRefCallback, error, ready, aspect, retry, getStream };
 }

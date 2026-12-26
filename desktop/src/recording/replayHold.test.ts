@@ -96,6 +96,25 @@ describe("replay hold from saved take", () => {
     expect(waveFrames).toBeGreaterThan(0);
   });
 
+  it("keeps the phone at palm scale on a 16:9 frame however the knuckles tilt", () => {
+    const aspect = 16 / 9;
+    for (const degrees of [-60, -30, 0, 30, 60, 90]) {
+      const a = (degrees * Math.PI) / 180;
+      const turned = cGrip().map((p) => ({
+        x: 0.5 + (p.x - 0.5) * Math.cos(a) - (p.y - 0.55) * Math.sin(a),
+        y: 0.3 + (p.x - 0.5) * Math.sin(a) + (p.y - 0.55) * Math.cos(a),
+        z: p.z,
+      }));
+      // MediaPipe divides y by the frame height, so the same hand arrives stretched.
+      const framed = turned.map((p) => ({ ...p, y: p.y * aspect }));
+      const anchor = landmarksToPhoneAnchor(framed, null, { aspect });
+      expect(anchor).not.toBeNull();
+      const ratio = anchor!.scale / palmWidth(turned);
+      expect(ratio).toBeGreaterThan(PHONE_WIDTH_PER_PALM_WIDTH * 0.85);
+      expect(ratio).toBeLessThan(PHONE_WIDTH_PER_PALM_WIDTH * 1.15);
+    }
+  });
+
   it("places a 6.1″ body from a C-grip plus world landmarks", () => {
     const image = cGrip();
     const world = worldFromImage(image);

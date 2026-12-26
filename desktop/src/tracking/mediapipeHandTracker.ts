@@ -27,11 +27,16 @@ function readHandedness(result: HandLandmarkerResult, index: number): HandSide |
   return null;
 }
 
-function pickPhoneHandIndex(hands: HandLandmark[][], profile: HandProfile | null): number {
+function pickPhoneHandIndex(
+  hands: HandLandmark[][],
+  profile: HandProfile | null,
+  aspect: number,
+  holding: boolean,
+): number {
   let best: { index: number; score: number } | null = null;
   for (let i = 0; i < hands.length; i += 1) {
     const hand = hands[i];
-    if (!landmarksToPhoneAnchor(hand, profile)) continue;
+    if (!landmarksToPhoneAnchor(hand, profile, { aspect, holding })) continue;
     const metrics = measureHand(hand);
     const score = (metrics?.palmWidth ?? 0) - (metrics?.fingerOpenness ?? 0) * 0.01;
     if (!best || score > best.score) best = { index: i, score };
@@ -109,7 +114,9 @@ export class MediaPipeHandTracker implements HandTracker {
       return this.holdOrClear(timestampMs, [], worldHands, 0);
     }
 
-    const index = pickPhoneHandIndex(hands, this.handProfile);
+    const aspect = video.videoWidth / Math.max(1, video.videoHeight);
+    const holding = this.lastGood !== null;
+    const index = pickPhoneHandIndex(hands, this.handProfile, aspect, holding);
     const landmarks = hands[index] ?? null;
     const worldLandmarks = worldHands[index] ?? null;
     const handedness = readHandedness(result, index);
@@ -122,6 +129,8 @@ export class MediaPipeHandTracker implements HandTracker {
           worldLandmarks,
           handedness,
           overlayMode: this.overlayMode,
+          aspect,
+          holding,
         })
       : null;
     if (!raw) {

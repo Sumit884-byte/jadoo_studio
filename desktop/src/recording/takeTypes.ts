@@ -38,7 +38,8 @@ export function downloadBlob(blob: Blob, filename: string): void {
   a.href = url;
   a.download = filename;
   a.click();
-  URL.revokeObjectURL(url);
+  // The Mac web view reads the file after this returns.
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export function formatDuration(ms: number): string {

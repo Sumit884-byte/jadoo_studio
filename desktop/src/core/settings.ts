@@ -2,8 +2,10 @@ import type { HandProfile } from "../tracking/handProfile";
 import { parseVisionEndpoint } from "../tracking/visionEndpoint";
 import type { PerformanceModeId } from "./performance";
 import type { ProductPresetId } from "./presets";
+import { readRenamed } from "./renamedStorage";
 
-const STORAGE_KEY = "jadoo.studio.settings.v1";
+const STORAGE_KEY = "conjure.settings.v1";
+const OLD_STORAGE_KEY = "jadoo.studio.settings.v1";
 
 /** Virtual 6.1″ mesh, or an iPhone-like screen on a real phone you hold. */
 export type PhoneOverlayMode = "virtual" | "onDevice";
@@ -35,7 +37,7 @@ export function parseOverlayMode(value: unknown): PhoneOverlayMode {
 
 export function loadSettings(): AppSettings {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = readRenamed(STORAGE_KEY, OLD_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
     return {

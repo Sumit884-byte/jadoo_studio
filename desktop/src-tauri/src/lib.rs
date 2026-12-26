@@ -120,6 +120,15 @@ fn list_recovery_entries(app: tauri::AppHandle) -> Result<Vec<RecordingJournalEn
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            // The window is built here, not from the config alone: without a download handler
+            // the web view silently drops every "Save video" and "Download raw".
+            let config = app.config().app.windows[0].clone();
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+                .on_download(|_, _| true)
+                .build()?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             persist_journal_entry,
             list_recovery_entries,

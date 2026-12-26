@@ -3,7 +3,7 @@ import { isRemoteVisionUrl, parseVisionEndpoint, resolveVisionBase } from "./vis
 
 describe("vision endpoint", () => {
   it("uses the local proxy when unset", () => {
-    expect(resolveVisionBase("")).toBe("/__jadoo/vision");
+    expect(resolveVisionBase("")).toBe("/__conjure/vision");
     expect(isRemoteVisionUrl("")).toBe(false);
   });
 
