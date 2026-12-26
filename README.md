@@ -2,7 +2,7 @@
 
 Desktop app for tech reviewers, YouTubers, and app/game developers who need to show a phone, an app, or an unreleased device in someone’s hand **without owning the hardware**. Camera frames and hand landmarks stay **on this machine** unless you paste a remote vision URL.
 
-[Watch the 84-second demo](https://youtu.be/YuDAXME-a3M)
+[Watch the 104-second demo](https://youtu.be/rppP9pw_aI4)
 
 ## Status
 
