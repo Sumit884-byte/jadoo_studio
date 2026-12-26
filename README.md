@@ -2,6 +2,8 @@
 
 Desktop app for tech reviewers, YouTubers, and app/game developers who need to show a phone, an app, or an unreleased device in someone’s hand **without owning the hardware**. Camera frames and hand landmarks stay **on this machine** unless you paste a remote vision URL.
 
+[Watch the 84-second demo](https://youtu.be/YuDAXME-a3M)
+
 ## Status
 
 MVP in progress. The studio tracks a C-grip, places a generic 6.1″ phone in the thenar web, and can paint an iPhone-like lock screen onto a real phone you are already holding. Front fingers (thumb and pinky) are cropped with a local RMBG-1.4 matte, with MediaPipe as the fallback. Recording saves the clean camera first and adds the phone afterward.
