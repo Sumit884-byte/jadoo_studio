@@ -471,7 +471,7 @@ export function DeviceSwapEditor({ videoUrl, durationMs, name, visionEndpoint, o
                 id="look-wish"
                 className="h-8"
                 maxLength={400}
-                placeholder="Warm evening light, softer reflections"
+                placeholder="Dim evening light, softer reflections"
                 value={wish}
                 disabled={locked}
                 onChange={(e) => setWish(e.target.value)}
